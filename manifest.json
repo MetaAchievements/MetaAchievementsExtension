@@ -2,15 +2,14 @@
   "manifest_version": 3,
   "name": "Meta Achievements Token Helper",
   "short_name": "MetaAch Token",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "One-click helper to grab your Oculus (oc_ac_at) cookie from Meta and link it to your Meta Achievements account.",
   "permissions": [
     "cookies"
   ],
   "host_permissions": [
     "https://secure.oculus.com/*",
-    "https://meta-achievements.org/*",
-    "https://raw.githubusercontent.com/MetaAchievements/MetaAchievementsExtension/*"
+    "https://meta-achievements.org/*"
   ],
   "icons": {
     "16": "icons/icon16.png",

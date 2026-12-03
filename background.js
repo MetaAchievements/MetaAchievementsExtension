@@ -270,62 +270,6 @@ async function relayLinkToSiteTab({ userId, token, runSync }) {
   }
 }
 
-const UPDATE_MANIFEST_URL = 'https://raw.githubusercontent.com/MetaAchievements/MetaAchievementsExtension/main/manifest.json';
-const RELEASES_URL = 'https://github.com/MetaAchievements/MetaAchievementsExtension/releases';
-const UPDATE_CACHE_TTL_MS = 60 * 60 * 1000;
-let cachedUpdateResult = null;
-let cachedUpdateCheckedAt = 0;
-
-function compareSemver(a, b) {
-  const pa = String(a || '0').replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
-  const pb = String(b || '0').replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
-  const len = Math.max(pa.length, pb.length);
-  for (let i = 0; i < len; i++) {
-    const va = pa[i] || 0;
-    const vb = pb[i] || 0;
-    if (va > vb) return 1;
-    if (va < vb) return -1;
-  }
-  return 0;
-}
-
-async function checkForExtensionUpdate(force = false) {
-  const currentVersion = ext.runtime.getManifest()?.version || '0.0.0';
-  if (!force && cachedUpdateResult && (Date.now() - cachedUpdateCheckedAt) < UPDATE_CACHE_TTL_MS) {
-    return cachedUpdateResult;
-  }
-
-  try {
-    const resp = await fetch(`${UPDATE_MANIFEST_URL}?t=${Date.now()}`, {
-      cache: 'no-store',
-      signal: AbortSignal.timeout(5000)
-    });
-    if (!resp.ok) {
-      throw new Error(`HTTP ${resp.status}`);
-    }
-    const remote = await resp.json();
-    const latestVersion = String(remote?.version || currentVersion).trim();
-    cachedUpdateResult = {
-      ok: true,
-      updateAvailable: compareSemver(latestVersion, currentVersion) > 0,
-      currentVersion,
-      latestVersion,
-      releaseUrl: RELEASES_URL
-    };
-    cachedUpdateCheckedAt = Date.now();
-    return cachedUpdateResult;
-  } catch (err) {
-    return {
-      ok: false,
-      updateAvailable: false,
-      currentVersion,
-      latestVersion: currentVersion,
-      releaseUrl: RELEASES_URL,
-      error: err?.message || 'Update check failed'
-    };
-  }
-}
-
 ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   (async () => {
     switch (message?.type) {
@@ -390,10 +334,6 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           runSync: Boolean(message.runSync)
         });
         return result;
-      }
-
-      case 'CHECK_UPDATE': {
-        return checkForExtensionUpdate(Boolean(message.force));
       }
 
       default:

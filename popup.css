@@ -228,23 +228,6 @@ body {
   text-decoration: underline;
 }
 
-.update-banner {
-  display: block;
-  text-decoration: none;
-  background: rgba(245, 158, 11, 0.16);
-  border: 1px solid rgba(245, 158, 11, 0.45);
-  color: #fde68a;
-  border-radius: 8px;
-  padding: 8px 10px;
-  font-size: 12px;
-  font-weight: 700;
-  text-align: center;
-}
-
-.update-banner:hover {
-  background: rgba(245, 158, 11, 0.25);
-}
-
 .hidden {
   display: none;
 }
