@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meta Achievements Token Helper
 // @namespace    https://meta-achievements.org/
-// @version      0.1.0
+// @version      0.1.1
 // @description  One-click helper to grab your Meta (oc_ac_at) cookie and link it to your Meta Achievements account without DevTools.
 // @author       Meta Achievements
 // @icon         https://raw.githubusercontent.com/MetaAchievements/MetaAchievementsExtension/main/icons/icon128.png
@@ -330,6 +330,11 @@
     const actionRow = tokenInput.closest('div[style*="margin-top: 16px"]');
     if (!actionRow || !actionRow.parentElement) return;
 
+    const promoBar = document.getElementById('oculusTokenExtensionPromo');
+    if (promoBar) promoBar.style.display = 'none';
+    const badgeEl = document.getElementById('oculusTokenBadge');
+    const alreadyLinked = Boolean(badgeEl && badgeEl.textContent.includes('Verified & Linked'));
+
     const bar = document.createElement('div');
     bar.id = 'metaAchUserscriptGrabBar';
     bar.style.cssText = [
@@ -338,7 +343,7 @@
       'border-radius: 10px',
       'background: rgba(0, 130, 251, 0.12)',
       'border: 1px solid rgba(0, 130, 251, 0.38)',
-      'display: flex',
+      `display: ${alreadyLinked ? 'none' : 'flex'}`,
       'flex-wrap: wrap',
       'align-items: center',
       'justify-content: space-between',
