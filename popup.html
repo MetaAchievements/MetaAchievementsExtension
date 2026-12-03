@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Meta Achievements Token Helper</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <img src="icons/icon48.png" alt="Meta Achievements" class="logo" />
+      <div class="header-text">
+        <h1>Meta Achievements</h1>
+        <p>Oculus Token Helper</p>
+      </div>
+    </header>
+
+    <section class="card">
+      <div class="card-row">
+        <span class="label">Meta Session (<code>oc_ac_at</code>)</span>
+        <span id="metaBadge" class="badge badge-neutral">Checking...</span>
+      </div>
+      <div id="tokenPreview" class="token-preview hidden"></div>
+      <button id="metaLoginBtn" type="button" class="btn btn-secondary hidden">
+        Sign in to Meta in Popup
+      </button>
+    </section>
+
+    <section class="card">
+      <label for="accountInput" class="label" style="display:block; margin-bottom:6px;">
+        Meta Achievements Username or User ID
+      </label>
+      <input
+        id="accountInput"
+        type="text"
+        class="input"
+        placeholder="e.g. ArlindoPereira or User ID"
+        autocomplete="off"
+      />
+      <p id="accountHint" class="hint">Checking your meta-achievements.org session...</p>
+    </section>
+
+    <label class="checkbox-row">
+      <input id="runSyncCheckbox" type="checkbox" />
+      <span>Also run Full History Sync after linking</span>
+    </label>
+
+    <div class="actions">
+      <button id="linkBtn" type="button" class="btn btn-primary">
+        ⚡ Link Token to Account
+      </button>
+      <button id="copyBtn" type="button" class="btn btn-ghost">
+        Copy Token Only
+      </button>
+    </div>
+
+    <div id="statusBox" class="status-box hidden" role="status"></div>
+
+    <footer class="footer">
+      <a href="https://meta-achievements.org/settings" target="_blank" rel="noopener noreferrer">
+        Open Settings on meta-achievements.org ↗
+      </a>
+    </footer>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,48 @@
+{
+  "manifest_version": 3,
+  "name": "Meta Achievements Token Helper",
+  "short_name": "MetaAch Token",
+  "version": "0.1.0",
+  "description": "One-click helper to grab your Oculus (oc_ac_at) cookie from Meta and link it to your Meta Achievements account.",
+  "permissions": [
+    "cookies"
+  ],
+  "host_permissions": [
+    "https://secure.oculus.com/*",
+    "https://meta-achievements.org/*"
+  ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "Meta Achievements Token Helper",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://meta-achievements.org/*"
+      ],
+      "js": [
+        "content-settings.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "token-helper@meta-achievements.org",
+      "strict_min_version": "121.0"
+    }
+  }
+}
