@@ -1,6 +1,7 @@
 const ext = globalThis.browser || globalThis.chrome;
 
 const metaBadge = document.getElementById('metaBadge');
+const updateBanner = document.getElementById('updateBanner');
 const tokenPreview = document.getElementById('tokenPreview');
 const metaLoginBtn = document.getElementById('metaLoginBtn');
 const accountInput = document.getElementById('accountInput');
@@ -168,4 +169,23 @@ copyBtn.addEventListener('click', async () => {
   }
 });
 
-document.addEventListener('DOMContentLoaded', refreshStatus);
+async function checkForUpdates() {
+  if (!updateBanner) return;
+  try {
+    const resp = await ext.runtime.sendMessage({ type: 'CHECK_UPDATE' });
+    if (resp?.updateAvailable && resp.latestVersion) {
+      updateBanner.href = resp.releaseUrl || 'https://github.com/MetaAchievements/MetaAchievementsExtension/releases';
+      updateBanner.textContent = `⬆️ Update available (v${resp.latestVersion}) — Download Release ↗`;
+      updateBanner.classList.remove('hidden');
+    } else {
+      updateBanner.classList.add('hidden');
+    }
+  } catch (_) {
+    // Ignore transient offline/rate-limit update check errors
+  }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  refreshStatus();
+  checkForUpdates();
+});
