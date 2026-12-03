@@ -1,27 +1,22 @@
 # Meta Achievements Token Helper (Userscript)
 
-Tampermonkey / Violentmonkey userscript edition of the **Meta Achievements Token Helper**.
-
-> Looking for the standalone browser extension (`chrome://extensions` / Firefox)? See the [`main`](https://github.com/MetaAchievements/MetaAchievementsExtension/tree/main) branch.
+> **Recommended for most desktop users:** Use the [**Standalone Browser Extension (`main`)**](https://github.com/MetaAchievements/MetaAchievementsExtension/releases/latest) instead — it works out of the box on Chrome, Edge, Brave, Opera, and Firefox with zero extra configuration.
+>
+> This userscript edition (`userscript` branch) requires **Tampermonkey BETA** or **Violentmonkey** because Tampermonkey Stable does not expose `HttpOnly` cookies (`oc_ac_at`).
 
 ## One-Click Install URL
-Once Tampermonkey or Violentmonkey is installed in your browser, open this raw `.user.js` link directly:
+With **Tampermonkey BETA** or **Violentmonkey** installed, open this raw link:
 
 `https://raw.githubusercontent.com/MetaAchievements/MetaAchievementsExtension/userscript/meta-achievements-token-helper.user.js`
 
-## Important: Enabling `HttpOnly` Cookie Access (`GM_cookie`)
-Meta marks the `oc_ac_at` session cookie as `HttpOnly`, so your userscript manager must be configured to allow `@grant GM_cookie` to read `HttpOnly` cookies:
+## Enabling `HttpOnly` Cookie Access (`GM_cookie`)
+Meta marks `oc_ac_at` as `HttpOnly`, so standard Tampermonkey Stable strips it from `GM_cookie.list()`:
 
-- **Tampermonkey**:
-  1. Open Tampermonkey **Settings**.
-  2. Set **Config mode** to **Advanced** (top dropdown).
-  3. Under **Security** / cookie permissions, allow script cookie access (or grant `oc_ac_at` access when prompted). *Note: if your Tampermonkey stable build restricts cross-origin `HttpOnly` reads, install the standalone MV3 Browser Extension from the `main` branch.*
-- **Violentmonkey**:
-  1. Open Violentmonkey **Settings** → **Advanced**.
-  2. Enable **"Allow `GM_cookie` to access HTTP-only cookies"**.
+- **Tampermonkey BETA**: Supports `HttpOnly` `GM_cookie` reads natively (make sure Config mode = **Advanced** if prompted for cookie access).
+- **Violentmonkey**: Open **Settings** → **Advanced** → enable **"Allow `GM_cookie` to access HTTP-only cookies"**.
 
 ## Usage
-1. Open `https://meta-achievements.org/settings`.
+1. Visit `https://meta-achievements.org/settings`.
 2. Click the injected **⚡ Grab Token from Meta** button inside the Personal Oculus Access Token section.
-3. If you're already logged into `secure.oculus.com`, it immediately fills and verifies your token. Otherwise it opens `secure.oculus.com/my/profile/` so you can sign in and automatically passes the token back.
-4. You can also click the Tampermonkey/Violentmonkey toolbar icon on `meta-achievements.org` and choose **⚡ Grab & Link Meta Token** or **📋 Copy Meta Token (oc_ac_at)**.
+3. If `oc_ac_at` is already readable, it verifies and links immediately; if your browser blocks `HttpOnly` reads, the script tells you right away instead of hanging.
+4. While waiting on a Meta sign-in tab, you can click **Cancel Sign-In** at any time.

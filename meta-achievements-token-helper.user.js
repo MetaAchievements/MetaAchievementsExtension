@@ -1,12 +1,14 @@
 // ==UserScript==
 // @name         Meta Achievements Token Helper
 // @namespace    https://meta-achievements.org/
-// @version      0.1.1
-// @description  One-click helper to grab your Meta (oc_ac_at) cookie and link it to your Meta Achievements account without DevTools.
+// @version      0.1.2
+// @description  One-click helper to grab your Meta (oc_ac_at) cookie and link it to your Meta Achievements account (requires Tampermonkey BETA or Violentmonkey with HttpOnly cookie access enabled).
 // @author       Meta Achievements
 // @icon         https://raw.githubusercontent.com/MetaAchievements/MetaAchievementsExtension/main/icons/icon128.png
 // @match        https://meta-achievements.org/*
-// @match        https://secure.oculus.com/*
+// @match        https://*.oculus.com/*
+// @connect      secure.oculus.com
+// @connect      oculus.com
 // @grant        GM_cookie
 // @grant        GM.cookie
 // @grant        GM_setValue
@@ -27,8 +29,10 @@
 
   const OCULUS_PROFILE_URL = 'https://secure.oculus.com/my/profile/';
   const SITE_ORIGIN = 'https://meta-achievements.org';
+  const EXTENSION_RELEASE_URL = 'https://github.com/MetaAchievements/MetaAchievementsExtension/releases/latest';
   const PENDING_LOGIN_KEY = 'pendingLoginRequest';
   const PENDING_TOKEN_KEY = 'pendingOculusToken';
+  const PENDING_ERROR_KEY = 'pendingOculusError';
   const LOGIN_WINDOW_MS = 5 * 60 * 1000;
 
   function extractOculusToken(raw) {
@@ -99,47 +103,73 @@
       }
     }
 
-    return { supported: false, cookies: [], error: 'GM_cookie API is not available in this userscript manager.' };
+    return { supported: false, cookies: [], error: 'GM_cookie API is unavailable in this userscript manager.' };
   }
 
-  async function listOculusCookies() {
+  function looksLoggedInOnOculusDom() {
+    if (!location.hostname.endsWith('oculus.com')) return false;
+    const href = location.href.toLowerCase();
+    if (href.includes('login') || href.includes('auth.meta.com') || href.includes('facebook.com')) {
+      return false;
+    }
+    const hasPasswordInput = Boolean(document.querySelector('input[type="password"]'));
+    if (hasPasswordInput) return false;
+    return location.pathname.startsWith('/my') || document.cookie.length > 0;
+  }
+
+  async function inspectOculusCookieState() {
     const primary = await queryCookiesRaw({ url: OCULUS_PROFILE_URL, name: 'oc_ac_at' });
     if (!primary.supported) {
-      return { supported: false, token: '', error: primary.error };
+      return { state: 'ERROR', error: primary.error };
     }
 
     for (const c of primary.cookies) {
       const token = extractOculusToken(c?.value);
-      if (token) return { supported: true, token, error: null };
+      if (token) return { state: 'FOUND', token };
     }
 
-    // Fallback query without url filter when executing directly on secure.oculus.com
-    if (location.hostname.endsWith('oculus.com')) {
-      const secondary = await queryCookiesRaw({ name: 'oc_ac_at' });
-      for (const c of secondary.cookies) {
-        const domain = String(c?.domain || '').toLowerCase();
-        if (domain && !domain.includes('oculus.com') && !domain.includes('meta.com')) continue;
+    if (primary.error) {
+      const errLower = primary.error.toLowerCase();
+      if (errLower.includes('httponly') || errLower.includes('not supported') || errLower.includes('permission')) {
+        return { state: 'HTTPONLY_BLOCKED', error: primary.error };
+      }
+      return { state: 'ERROR', error: primary.error };
+    }
+
+    // Check all cookies on secure.oculus.com to distinguish logged-out vs HttpOnly blocked
+    const allSite = await queryCookiesRaw({ url: OCULUS_PROFILE_URL });
+    const cookies = allSite.cookies || [];
+    for (const c of cookies) {
+      if (c?.name === 'oc_ac_at') {
         const token = extractOculusToken(c?.value);
-        if (token) return { supported: true, token, error: null };
-      }
-      if (secondary.error) {
-        return { supported: true, token: '', error: secondary.error };
+        if (token) return { state: 'FOUND', token };
       }
     }
 
-    return { supported: true, token: '', error: primary.error };
+    const hasAnyHttpOnly = cookies.some((c) => Boolean(c?.httpOnly));
+    if (cookies.length > 0 && !hasAnyHttpOnly) {
+      // Non-HttpOnly cookies exist on secure.oculus.com, yet zero HttpOnly cookies returned -> manager strips HttpOnly
+      return { state: 'HTTPONLY_BLOCKED', error: '' };
+    }
+
+    if (looksLoggedInOnOculusDom()) {
+      // User is already viewing their signed-in Oculus profile page, yet oc_ac_at is invisible
+      return { state: 'HTTPONLY_BLOCKED', error: '' };
+    }
+
+    return { state: 'NEEDS_LOGIN', error: '' };
   }
 
-  function formatCookieHelpMessage(rawErr) {
+  function buildBlockedMessage(rawErr) {
     const detail = rawErr ? ` (${rawErr})` : '';
     return (
-      `Could not access the HttpOnly oc_ac_at cookie${detail}. ` +
-      'Make sure HttpOnly cookie access is enabled: in Tampermonkey set Config mode = Advanced and allow cookie access, ' +
-      'or in Violentmonkey enable "Allow GM_cookie to access HTTP-only cookies" in Advanced Settings — or use the standalone browser extension release.'
+      `Tampermonkey Stable / current settings block reading HttpOnly cookies${detail}. ` +
+      'To grab oc_ac_at automatically, either switch to Tampermonkey BETA / Violentmonkey (enable "Allow GM_cookie to access HTTP-only cookies"), ' +
+      'or use the standalone Browser Extension.'
     );
   }
 
-  function showToast(text, bg = '#0058c6') {
+  function showToast(text, bg = '#0058c6', showExtLink = false) {
     const id = 'metaAchUserscriptToast';
     let el = document.getElementById(id);
     if (!el) {
@@ -150,24 +180,39 @@
         'top: 16px',
         'right: 16px',
         'z-index: 2147483647',
-        'max-width: 340px',
+        'max-width: 360px',
         'padding: 12px 14px',
         'border-radius: 10px',
         'color: #ffffff',
         'font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
         'font-size: 13px',
+        'line-height: 1.45',
         'font-weight: 600',
-        'box-shadow: 0 8px 24px rgba(0,0,0,0.4)',
-        'border: 1px solid rgba(255,255,255,0.2)'
+        'box-shadow: 0 8px 24px rgba(0,0,0,0.45)',
+        'border: 1px solid rgba(255,255,255,0.22)'
       ].join(';');
       document.body.appendChild(el);
     }
     el.style.background = bg;
-    el.textContent = text;
+    el.textContent = '';
+
+    const msgSpan = document.createElement('div');
+    msgSpan.textContent = text;
+    el.appendChild(msgSpan);
+
+    if (showExtLink) {
+      const link = document.createElement('a');
+      link.href = EXTENSION_RELEASE_URL;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = 'Download Standalone Browser Extension ↗';
+      link.style.cssText = 'display:inline-block;margin-top:8px;color:#93c5fd;text-decoration:underline;font-weight:700;';
+      el.appendChild(link);
+    }
   }
 
   // =========================================================================
-  // 1. Runner on secure.oculus.com — auto-capture token during login handoff
+  // 1. Runner on *.oculus.com — auto-capture token during login handoff
   // =========================================================================
   async function handleOculusDomain() {
     const pendingTs = Number(await gmGet(PENDING_LOGIN_KEY, 0)) || 0;
@@ -175,27 +220,49 @@
     if (!isRequested) return;
 
     let stopped = false;
+    let blockedTicks = 0;
+
     const tryCapture = async () => {
       if (stopped) return true;
-      const res = await listOculusCookies();
-      if (!res.supported) {
+      const result = await inspectOculusCookieState();
+
+      if (result.state === 'FOUND') {
         stopped = true;
-        showToast(formatCookieHelpMessage(res.error), '#b91c1c');
+        await gmDelete(PENDING_LOGIN_KEY);
+        await gmDelete(PENDING_ERROR_KEY);
+        await gmSet(PENDING_TOKEN_KEY, { token: result.token, ts: Date.now() });
+        showToast('✅ Meta token captured! Returning to Meta Achievements...', '#15803d');
+        setTimeout(() => {
+          try {
+            window.close();
+          } catch (_) {}
+        }, 600);
         return true;
       }
-      if (!res.token) return false;
 
-      stopped = true;
-      await gmDelete(PENDING_LOGIN_KEY);
-      await gmSet(PENDING_TOKEN_KEY, { token: res.token, ts: Date.now() });
-      showToast('✅ Meta token captured! Returning to Meta Achievements...', '#15803d');
+      if (result.state === 'ERROR') {
+        stopped = true;
+        const msg = buildBlockedMessage(result.error);
+        await gmDelete(PENDING_LOGIN_KEY);
+        await gmSet(PENDING_ERROR_KEY, { code: 'ERROR', message: msg, ts: Date.now() });
+        showToast(msg, '#b91c1c', true);
+        return true;
+      }
 
-      setTimeout(() => {
-        try {
-          window.close();
-        } catch (_) {}
-      }, 600);
-      return true;
+      if (result.state === 'HTTPONLY_BLOCKED') {
+        // Give the page 2 polls (~3s) in case oc_ac_at finishes committing after redirect
+        blockedTicks += 1;
+        if (blockedTicks >= 2) {
+          stopped = true;
+          const msg = buildBlockedMessage(result.error);
+          await gmDelete(PENDING_LOGIN_KEY);
+          await gmSet(PENDING_ERROR_KEY, { code: 'HTTPONLY_BLOCKED', message: msg, ts: Date.now() });
+          showToast(msg, '#b45309', true);
+          return true;
+        }
+      }
+
+      return false;
     };
 
     if (await tryCapture()) return;
@@ -206,107 +273,139 @@
         await gmDelete(PENDING_LOGIN_KEY);
         return;
       }
-      const captured = await tryCapture();
-      if (captured) clearInterval(timer);
+      const finished = await tryCapture();
+      if (finished) clearInterval(timer);
     }, 1500);
   }
 
   // =========================================================================
   // 2. Runner on meta-achievements.org — /settings 1-click UI & menu actions
   // =========================================================================
-  async function requestLoginHandoffAndWait(onStatus) {
-    await gmDelete(PENDING_TOKEN_KEY);
-    await gmSet(PENDING_LOGIN_KEY, Date.now());
+  function createLoginHandoff(onStatus) {
+    let cancelFn = null;
 
-    return new Promise((resolve, reject) => {
-      let settled = false;
-      let listenerId = null;
-      let pollTimer = null;
-      let timeoutTimer = null;
-      let openedTab = null;
+    const promise = (async () => {
+      await gmDelete(PENDING_TOKEN_KEY);
+      await gmDelete(PENDING_ERROR_KEY);
+      await gmSet(PENDING_LOGIN_KEY, Date.now());
 
-      const cleanup = () => {
-        if (pollTimer) {
-          clearInterval(pollTimer);
-          pollTimer = null;
-        }
-        if (timeoutTimer) {
-          clearTimeout(timeoutTimer);
-          timeoutTimer = null;
-        }
-        if (listenerId !== null && typeof GM_removeValueChangeListener === 'function') {
-          try {
-            GM_removeValueChangeListener(listenerId);
-          } catch (_) {}
-          listenerId = null;
-        }
-      };
+      return new Promise((resolve, reject) => {
+        let settled = false;
+        let tokenListenerId = null;
+        let errorListenerId = null;
+        let pollTimer = null;
+        let timeoutTimer = null;
+        let openedTab = null;
 
-      const acceptToken = async (payload) => {
-        if (settled) return;
-        const token = extractOculusToken(payload?.token);
-        if (!token) return;
-        settled = true;
-        cleanup();
-        await gmDelete(PENDING_TOKEN_KEY);
-        if (openedTab && typeof openedTab.close === 'function') {
-          try {
-            openedTab.close();
-          } catch (_) {}
-        }
-        resolve(token);
-      };
+        const cleanup = () => {
+          if (pollTimer) {
+            clearInterval(pollTimer);
+            pollTimer = null;
+          }
+          if (timeoutTimer) {
+            clearTimeout(timeoutTimer);
+            timeoutTimer = null;
+          }
+          if (typeof GM_removeValueChangeListener === 'function') {
+            if (tokenListenerId !== null) {
+              try { GM_removeValueChangeListener(tokenListenerId); } catch (_) {}
+              tokenListenerId = null;
+            }
+            if (errorListenerId !== null) {
+              try { GM_removeValueChangeListener(errorListenerId); } catch (_) {}
+              errorListenerId = null;
+            }
+          }
+        };
 
-      if (typeof GM_addValueChangeListener === 'function') {
-        try {
-          listenerId = GM_addValueChangeListener(PENDING_TOKEN_KEY, (_name, _oldVal, newVal) => {
-            if (newVal?.token) acceptToken(newVal);
-          });
-        } catch (_) {}
-      }
+        const closeOpenedTab = () => {
+          if (openedTab && typeof openedTab.close === 'function') {
+            try { openedTab.close(); } catch (_) {}
+          }
+        };
 
-      pollTimer = setInterval(async () => {
-        const stored = await gmGet(PENDING_TOKEN_KEY, null);
-        if (stored?.token) {
-          await acceptToken(stored);
-          return;
-        }
-        const direct = await listOculusCookies();
-        if (direct.supported && direct.token) {
+        const acceptToken = async (payload) => {
+          if (settled) return;
+          const token = extractOculusToken(payload?.token);
+          if (!token) return;
+          settled = true;
+          cleanup();
+          await gmDelete(PENDING_TOKEN_KEY);
+          closeOpenedTab();
+          resolve(token);
+        };
+
+        const acceptFailure = async (errMsg, isBlocked = false, keepTabOpen = false) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
           await gmDelete(PENDING_LOGIN_KEY);
-          await acceptToken({ token: direct.token });
+          await gmDelete(PENDING_ERROR_KEY);
+          if (!keepTabOpen) closeOpenedTab();
+          const err = new Error(errMsg);
+          if (isBlocked) err.isBlocked = true;
+          reject(err);
+        };
+
+        cancelFn = () => acceptFailure('Cancelled waiting for Meta sign-in.', false, false);
+
+        if (typeof GM_addValueChangeListener === 'function') {
+          try {
+            tokenListenerId = GM_addValueChangeListener(PENDING_TOKEN_KEY, (_n, _o, newVal) => {
+              if (newVal?.token) acceptToken(newVal);
+            });
+            errorListenerId = GM_addValueChangeListener(PENDING_ERROR_KEY, (_n, _o, newVal) => {
+              if (newVal?.message) {
+                acceptFailure(newVal.message, newVal.code === 'HTTPONLY_BLOCKED' || newVal.code === 'ERROR', true);
+              }
+            });
+          } catch (_) {}
         }
-      }, 1500);
 
-      timeoutTimer = setTimeout(async () => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        await gmDelete(PENDING_LOGIN_KEY);
-        reject(new Error('Timed out waiting for Meta sign-in (5 minutes).'));
-      }, LOGIN_WINDOW_MS);
+        pollTimer = setInterval(async () => {
+          const errPayload = await gmGet(PENDING_ERROR_KEY, null);
+          if (errPayload?.message) {
+            await acceptFailure(errPayload.message, true, true);
+            return;
+          }
 
-      if (typeof onStatus === 'function') {
-        onStatus('Finish signing in on the Meta tab — it will return automatically once oc_ac_at is ready.');
+          const stored = await gmGet(PENDING_TOKEN_KEY, null);
+          if (stored?.token) {
+            await acceptToken(stored);
+            return;
+          }
+
+          const check = await inspectOculusCookieState();
+          if (check.state === 'FOUND') {
+            await gmDelete(PENDING_LOGIN_KEY);
+            await acceptToken({ token: check.token });
+          } else if (check.state === 'HTTPONLY_BLOCKED' || check.state === 'ERROR') {
+            await acceptFailure(buildBlockedMessage(check.error), true, true);
+          }
+        }, 1500);
+
+        timeoutTimer = setTimeout(() => {
+          acceptFailure('Timed out waiting for Meta sign-in (5 minutes).', false, false);
+        }, LOGIN_WINDOW_MS);
+
+        if (typeof onStatus === 'function') {
+          onStatus('Finish signing in on the Meta tab — it will return automatically once oc_ac_at is ready.');
+        }
+
+        if (typeof GM_openInTab === 'function') {
+          openedTab = GM_openInTab(OCULUS_PROFILE_URL, { active: true, insert: true, setParent: true });
+        } else {
+          window.open(OCULUS_PROFILE_URL, '_blank', 'noopener');
+        }
+      });
+    })();
+
+    return {
+      promise,
+      cancel: () => {
+        if (cancelFn) cancelFn();
       }
-
-      if (typeof GM_openInTab === 'function') {
-        openedTab = GM_openInTab(OCULUS_PROFILE_URL, { active: true, insert: true, setParent: true });
-      } else {
-        window.open(OCULUS_PROFILE_URL, '_blank', 'noopener');
-      }
-    });
-  }
-
-  async function obtainTokenInteractive(onStatus) {
-    const initial = await listOculusCookies();
-    if (!initial.supported) {
-      throw new Error(formatCookieHelpMessage(initial.error));
-    }
-    if (initial.token) {
-      return initial.token;
-    }
-    return requestLoginHandoffAndWait(onStatus);
+    };
   }
 
   function applyTokenToSettingsUI(token) {
@@ -319,6 +418,18 @@
     tokenInput.dispatchEvent(new Event('change', { bubbles: true }));
     saveBtn.click();
     return true;
+  }
+
+  function renderBlockedStatusLine(statusLine, message) {
+    statusLine.style.color = '#fca5a5';
+    statusLine.textContent = `${message} `;
+    const link = document.createElement('a');
+    link.href = EXTENSION_RELEASE_URL;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = 'Get Browser Extension ↗';
+    link.style.cssText = 'color:#93c5fd;text-decoration:underline;font-weight:700;';
+    statusLine.appendChild(link);
   }
 
   function injectSettingsGrabButton() {
@@ -354,12 +465,12 @@
     textWrap.style.cssText = 'flex: 1 1 220px; font-size: 13px; line-height: 1.45;';
 
     const titleLine = document.createElement('div');
-    titleLine.innerHTML = '🐵 <strong>Token Helper Userscript Active</strong> — grab your <code>oc_ac_at</code> cookie in one click.';
+    titleLine.innerHTML = '🐵 <strong>Token Helper Userscript Active</strong> — grab your <code>oc_ac_at</code> cookie (Tampermonkey BETA / Violentmonkey).';
 
     const statusLine = document.createElement('div');
     statusLine.id = 'metaAchUserscriptStatusText';
     statusLine.style.cssText = 'font-size: 12px; color: var(--text-secondary, #b8c2d6); margin-top: 3px;';
-    statusLine.textContent = 'No DevTools needed. Requires GM_cookie / HttpOnly cookie permission enabled.';
+    statusLine.textContent = 'No DevTools needed. Note: Tampermonkey Stable blocks HttpOnly cookies (use our standalone extension instead).';
 
     textWrap.appendChild(titleLine);
     textWrap.appendChild(statusLine);
@@ -381,36 +492,81 @@
       'box-shadow: 0 2px 10px rgba(0, 130, 251, 0.35)'
     ].join(';');
 
+    let activeHandoff = null;
+
     grabBtn.addEventListener('click', async () => {
+      if (activeHandoff) {
+        activeHandoff.cancel();
+        activeHandoff = null;
+        return;
+      }
+
       grabBtn.disabled = true;
       grabBtn.textContent = 'Checking Meta session...';
       statusLine.style.color = '#ffb74d';
-      statusLine.textContent = 'Reading oc_ac_at cookie via userscript manager...';
+      statusLine.textContent = 'Checking oc_ac_at cookie access...';
 
       try {
-        const token = await obtainTokenInteractive((msg) => {
-          grabBtn.textContent = 'Waiting for Meta Sign-In...';
-          statusLine.textContent = msg;
-        });
+        const initial = await inspectOculusCookieState();
+        if (initial.state === 'ERROR' || initial.state === 'HTTPONLY_BLOCKED') {
+          renderBlockedStatusLine(statusLine, buildBlockedMessage(initial.error));
+          grabBtn.disabled = false;
+          grabBtn.textContent = '⚡ Grab Token from Meta';
+          return;
+        }
 
+        let token = initial.state === 'FOUND' ? initial.token : '';
+        if (!token) {
+          grabBtn.disabled = false;
+          grabBtn.textContent = 'Cancel Sign-In';
+          statusLine.textContent = 'Opening secure.oculus.com — sign in and wait a moment, or click Cancel.';
+          activeHandoff = createLoginHandoff((msg) => {
+            statusLine.textContent = msg;
+          });
+          try {
+            token = await activeHandoff.promise;
+          } finally {
+            activeHandoff = null;
+          }
+        }
+
+        grabBtn.disabled = true;
         statusLine.style.color = '#81c784';
         statusLine.textContent = 'Token captured! Submitting to Save & Verify...';
         grabBtn.textContent = 'Verifying...';
         applyTokenToSettingsUI(token);
       } catch (err) {
-        statusLine.style.color = '#ef4444';
-        statusLine.textContent = err?.message || 'Could not capture oc_ac_at cookie.';
+        if (err?.isBlocked) {
+          renderBlockedStatusLine(statusLine, err.message);
+        } else {
+          statusLine.style.color = '#ef4444';
+          statusLine.textContent = err?.message || 'Could not capture oc_ac_at cookie.';
+        }
       } finally {
         setTimeout(() => {
           grabBtn.disabled = false;
           grabBtn.textContent = '⚡ Grab Token from Meta';
-        }, 1200);
+        }, 800);
       }
     });
 
     bar.appendChild(textWrap);
     bar.appendChild(grabBtn);
     actionRow.parentElement.insertBefore(bar, actionRow);
+  }
+
+  async function obtainTokenForMenuCommand() {
+    const initial = await inspectOculusCookieState();
+    if (initial.state === 'ERROR' || initial.state === 'HTTPONLY_BLOCKED') {
+      const err = new Error(buildBlockedMessage(initial.error));
+      err.isBlocked = true;
+      throw err;
+    }
+    if (initial.state === 'FOUND') {
+      return initial.token;
+    }
+    const handoff = createLoginHandoff((msg) => showToast(msg, '#b45309'));
+    return handoff.promise;
   }
 
   function handleSiteDomain() {
@@ -420,7 +576,7 @@
       GM_registerMenuCommand('⚡ Grab & Link Meta Token', async () => {
         try {
           showToast('Checking Meta oc_ac_at session...', '#0058c6');
-          const token = await obtainTokenInteractive((msg) => showToast(msg, '#b45309'));
+          const token = await obtainTokenForMenuCommand();
 
           if (applyTokenToSettingsUI(token)) {
             showToast('✅ Token filled on Settings! Verifying...', '#15803d');
@@ -448,13 +604,13 @@
           }
           showToast(`✅ Linked token to Oculus ID ${data.oculusId}!`, '#15803d');
         } catch (err) {
-          showToast(`❌ ${err?.message || 'Token grab failed'}`, '#b91c1c');
+          showToast(`❌ ${err?.message || 'Token grab failed'}`, '#b91c1c', Boolean(err?.isBlocked));
         }
       });
 
       GM_registerMenuCommand('📋 Copy Meta Token (oc_ac_at)', async () => {
         try {
-          const token = await obtainTokenInteractive((msg) => showToast(msg, '#b45309'));
+          const token = await obtainTokenForMenuCommand();
           if (typeof GM_setClipboard === 'function') {
             GM_setClipboard(token, 'text');
           } else if (navigator.clipboard) {
@@ -462,7 +618,7 @@
           }
           showToast('📋 Copied oc_ac_at token (OCAQ...) to clipboard!', '#15803d');
         } catch (err) {
-          showToast(`❌ ${err?.message || 'Could not copy token'}`, '#b91c1c');
+          showToast(`❌ ${err?.message || 'Could not copy token'}`, '#b91c1c', Boolean(err?.isBlocked));
         }
       });
     }
