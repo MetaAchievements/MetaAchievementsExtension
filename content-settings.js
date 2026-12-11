@@ -104,10 +104,11 @@
     if (!tokenInput || !saveBtn) return;
     if (document.getElementById('metaAchExtGrabBar')) return;
 
-    const actionRow = tokenInput.closest('div[style*="margin-top: 16px"]');
-    if (!actionRow || !actionRow.parentElement) return;
-
     const promoBar = document.getElementById('oculusTokenExtensionPromo');
+    const actionRow = tokenInput.closest('div[style*="margin-top: 16px"]');
+    const insertParent = promoBar?.parentElement || actionRow?.parentElement;
+    if (!insertParent) return;
+
     if (promoBar) promoBar.style.display = 'none';
     const badgeEl = document.getElementById('oculusTokenBadge');
     const alreadyLinked = Boolean(badgeEl && badgeEl.textContent.includes('Verified & Linked'));
@@ -203,7 +204,13 @@
 
     bar.appendChild(textWrap);
     bar.appendChild(grabBtn);
-    actionRow.parentElement.insertBefore(bar, actionRow);
+    if (promoBar && promoBar.parentElement === insertParent) {
+      insertParent.insertBefore(bar, promoBar.nextSibling);
+    } else if (actionRow && actionRow.parentElement === insertParent) {
+      insertParent.insertBefore(bar, actionRow);
+    } else {
+      insertParent.appendChild(bar);
+    }
   }
 
   injectSettingsGrabButton();

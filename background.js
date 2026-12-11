@@ -2,6 +2,8 @@ const ext = globalThis.browser || globalThis.chrome;
 
 const OCULUS_PROFILE_URL = 'https://secure.oculus.com/my/profile/';
 const SITE_ORIGIN = 'https://meta-achievements.org';
+const NIGHTLY_ORIGIN = 'https://nightly.meta-achievements.org';
+const SITE_TAB_PATTERNS = ['https://meta-achievements.org/*', 'https://*.meta-achievements.org/*'];
 const SITE_SETTINGS_URL = `${SITE_ORIGIN}/settings`;
 const LOGIN_TIMEOUT_MS = 5 * 60 * 1000;
 
@@ -61,15 +63,18 @@ async function getOculusTokenCookie() {
 async function getSiteAccountCookies() {
   let userId = '';
   let username = '';
-  try {
-    const [uidCookie, unameCookie] = await Promise.all([
-      ext.cookies.get({ url: `${SITE_ORIGIN}/`, name: 'userId' }),
-      ext.cookies.get({ url: `${SITE_ORIGIN}/`, name: 'username' })
-    ]);
-    userId = safeDecodeCookieValue(uidCookie?.value);
-    username = safeDecodeCookieValue(unameCookie?.value);
-  } catch (_) {
-    // Ignore if site cookies unavailable
+  for (const origin of [SITE_ORIGIN, NIGHTLY_ORIGIN]) {
+    if (userId && username) break;
+    try {
+      const [uidCookie, unameCookie] = await Promise.all([
+        userId ? Promise.resolve(null) : ext.cookies.get({ url: `${origin}/`, name: 'userId' }),
+        username ? Promise.resolve(null) : ext.cookies.get({ url: `${origin}/`, name: 'username' })
+      ]);
+      if (!userId) userId = safeDecodeCookieValue(uidCookie?.value);
+      if (!username) username = safeDecodeCookieValue(unameCookie?.value);
+    } catch (_) {
+      // Ignore if site cookies unavailable
+    }
   }
   return { userId, username };
 }
@@ -222,17 +227,19 @@ async function relayLinkToSiteTab({ userId, token, runSync }) {
 
   let existingTabs = [];
   try {
-    existingTabs = await ext.tabs.query({ url: [`${SITE_ORIGIN}/*`] });
+    existingTabs = await ext.tabs.query({ url: SITE_TAB_PATTERNS });
   } catch (_) {
     existingTabs = [];
   }
 
-  // Prefer /settings tab first, then active tab, then any site tab
+  // Prefer active /settings tab, then active site tab, then any /settings tab
   const sortedTabs = [...existingTabs].sort((a, b) => {
+    const aActive = a?.active ? 1 : 0;
+    const bActive = b?.active ? 1 : 0;
     const aSettings = String(a?.url || '').includes('/settings') ? 1 : 0;
     const bSettings = String(b?.url || '').includes('/settings') ? 1 : 0;
-    if (aSettings !== bSettings) return bSettings - aSettings;
-    return (b?.active ? 1 : 0) - (a?.active ? 1 : 0);
+    if (aActive !== bActive) return bActive - aActive;
+    return bSettings - aSettings;
   });
 
   for (const tab of sortedTabs) {
