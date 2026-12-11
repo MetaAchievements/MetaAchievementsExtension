@@ -1,11 +1,12 @@
 // ==UserScript==
 // @name         Meta Achievements Token Helper
 // @namespace    https://meta-achievements.org/
-// @version      0.1.2
+// @version      0.1.3
 // @description  One-click helper to grab your Meta (oc_ac_at) cookie and link it to your Meta Achievements account (requires Tampermonkey BETA or Violentmonkey with HttpOnly cookie access enabled).
 // @author       Meta Achievements
 // @icon         https://raw.githubusercontent.com/MetaAchievements/MetaAchievementsExtension/main/icons/icon128.png
 // @match        https://meta-achievements.org/*
+// @match        https://*.meta-achievements.org/*
 // @match        https://*.oculus.com/*
 // @connect      secure.oculus.com
 // @connect      oculus.com
@@ -438,10 +439,11 @@
     if (!tokenInput || !saveBtn) return;
     if (document.getElementById('metaAchUserscriptGrabBar')) return;
 
-    const actionRow = tokenInput.closest('div[style*="margin-top: 16px"]');
-    if (!actionRow || !actionRow.parentElement) return;
-
     const promoBar = document.getElementById('oculusTokenExtensionPromo');
+    const actionRow = tokenInput.closest('div[style*="margin-top: 16px"]');
+    const insertParent = promoBar?.parentElement || actionRow?.parentElement;
+    if (!insertParent) return;
+
     if (promoBar) promoBar.style.display = 'none';
     const badgeEl = document.getElementById('oculusTokenBadge');
     const alreadyLinked = Boolean(badgeEl && badgeEl.textContent.includes('Verified & Linked'));
@@ -552,7 +554,13 @@
 
     bar.appendChild(textWrap);
     bar.appendChild(grabBtn);
-    actionRow.parentElement.insertBefore(bar, actionRow);
+    if (promoBar && promoBar.parentElement === insertParent) {
+      insertParent.insertBefore(bar, promoBar.nextSibling);
+    } else if (actionRow && actionRow.parentElement === insertParent) {
+      insertParent.insertBefore(bar, actionRow);
+    } else {
+      insertParent.appendChild(bar);
+    }
   }
 
   async function obtainTokenForMenuCommand() {
@@ -626,7 +634,10 @@
 
   if (location.hostname.endsWith('oculus.com')) {
     handleOculusDomain();
-  } else if (location.hostname === 'meta-achievements.org') {
+  } else if (
+    location.hostname === 'meta-achievements.org' ||
+    location.hostname.endsWith('.meta-achievements.org')
+  ) {
     handleSiteDomain();
   }
 })();
